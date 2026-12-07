@@ -68,15 +68,33 @@ on:
         required: true
 
       chart-name:
-        description: Name of the chart to pull from the chart repository.
+        description: Name of the chart to pull from the repository or report in the job summary.
         type: string
         required: true
 
       chart-repo:
-        description: Classic Helm chart repository URL (ChartMuseum-style) to 
-          pull the chart from.
+        description: Classic Helm chart repository URL. Required when chart-path is empty.
         type: string
-        required: true
+        required: false
+        default: ""
+
+      chart-path:
+        description: Path to a Helm chart directory or archive in the caller repository.
+        type: string
+        required: false
+        default: ""
+
+      upgrade-existing:
+        description: Upgrade an existing release and reuse its stored Helm values.
+        type: boolean
+        required: false
+        default: false
+
+      verification-script:
+        description: Optional caller script run with preflight and verify arguments before and after Helm.
+        type: string
+        required: false
+        default: ""
 
       namespace:
         description: Kubernetes namespace to deploy the release into.
@@ -366,6 +384,9 @@ on:
       # containing a literal comma cannot be passed through this channel.
       helm-set-secret-values:
         required: false
+      HELM_SET_SECRET_VALUES:
+        description: Environment secret containing the same Helm key=value pairs. Explicitly forward it from the caller.
+        required: false
 
       github-token:
         description: "Unused by this workflow -- kept only so a caller already
@@ -435,17 +456,14 @@ jobs:
           fi
           echo "Kubeconfig secret provided."
 
-      # Only the values file is needed from the caller repo (the chart is pulled
-      # remotely), so a sparse, shallow checkout keeps this fast on large repos.
-      # An empty values-file makes sparse-checkout a no-op (full checkout).
-      - name: Checkout (values file only)
+      # A remote chart only needs the values file. A local chart or verification
+      # script may contain relative paths, so use the full shallow checkout.
+      - name: Checkout deploy files
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
-          sparse-checkout: ${{ inputs.values-file }}
+          sparse-checkout: ${{ inputs.chart-path == '' && inputs.verification-script == '' && inputs.values-file || '' }}
           sparse-checkout-cone-mode: false
-          # Only the values file is read; no git writes happen, so don't leave the
-          # workflow token persisted in .git/config for later steps.
           persist-credentials: false
 
       # Translate the friendly inputs into the s9generic chart value keys, as one
@@ -615,7 +633,10 @@ jobs:
       - name: Deploy with Helm
         uses: simplify9/.github/.github/actions/helm-deploy@main
         with:
-          chart-source-type: chartmuseum
+          chart-source-type: ${{ inputs.chart-path != '' && 'local' || 'chartmuseum' }}
+          chart-path: ${{ inputs.chart-path }}
+          upgrade-existing: ${{ inputs.upgrade-existing }}
+          verification-script: ${{ inputs.verification-script }}
           chart-repo-url: ${{ inputs.chart-repo }}
           chart-name: ${{ inputs.chart-name }}
           chart-version: ${{ inputs.chart-version }}
@@ -625,7 +646,7 @@ jobs:
           # Empty in ingress mode, so the Helm invocation is unchanged there.
           values: ${{ steps.gwvalues.outputs.yaml }}
           set-values-lines: ${{ steps.prep.outputs.set-values-lines }}
-          secret-set-string-values: ${{ secrets.helm-set-secret-values }}
+          secret-set-string-values: ${{ secrets.helm-set-secret-values || secrets.HELM_SET_SECRET_VALUES }}
           image-tag: ${{ inputs.image-tag }}
           create-namespace: ${{ inputs.create-namespace }}
           atomic: ${{ inputs.atomic }}
