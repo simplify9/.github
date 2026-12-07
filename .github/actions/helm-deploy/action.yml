@@ -123,9 +123,18 @@ inputs:
     description: 'Secret --set-string values (comma-separated: key1=value1,key2=value2). Preferred, explicit replacement for the legacy SECRET_VALUES env var. Applied as helm --set-string.'
     required: false
   chart-source-type:
-    description: 'Chart source type: oci or chartmuseum'
+    description: 'Chart source type: oci, chartmuseum, or local'
     required: false
     default: 'oci'
+  chart-path:
+    description: 'Local Helm chart directory or archive (required for a local chart source)'
+    default: ''
+  upgrade-existing:
+    description: 'Upgrade an existing release with its stored Helm values'
+    default: 'false'
+  verification-script:
+    description: 'Path to a caller script invoked with phase, namespace, and release name'
+    default: ''
   chart-repo-url:
     description: 'Helm chart repository URL (required when chart-source-type is chartmuseum)'
     required: false
@@ -192,25 +201,33 @@ runs:
       env:
         # Pass the kubeconfig via env (not inline ${{ }}) so its contents never
         # render into the script; printf '%s' keeps the bytes exact.
+        UPGRADE_EXISTING: ${{ inputs.upgrade-existing }}
         KUBECONFIG_DATA: ${{ inputs.kubeconfig }}
         NAMESPACE: ${{ inputs.namespace }}
       run: |
         set -euo pipefail
         echo "::group::[CHECKPOINT 1/2] Configure Kubernetes Context"
         echo "Configuring Kubernetes context..."
-        mkdir -p ~/.kube
+        config="$HOME/.kube/config"
+        if [ "$UPGRADE_EXISTING" = "true" ]; then
+          config="$(mktemp "$RUNNER_TEMP/helm-deploy-kubeconfig.XXXXXX")"
+          export KUBECONFIG="$config"
+          printf 'KUBECONFIG=%s\nHELM_DEPLOY_KUBECONFIG=%s\n' "$config" "$config" >> "$GITHUB_ENV"
+        else
+          mkdir -p "$HOME/.kube"
+        fi
 
         # Accept the kubeconfig as raw YAML or base64-encoded (auto-detected,
         # mirroring the reusable workflow's gateway-onboarding step). A raw
         # kubeconfig is written through as-is; otherwise we base64-decode, falling
         # back to raw if the value turns out not to be valid base64.
         if printf '%s' "$KUBECONFIG_DATA" | grep -q 'apiVersion:'; then
-          printf '%s' "$KUBECONFIG_DATA" > ~/.kube/config
+          printf '%s' "$KUBECONFIG_DATA" > "$config"
         else
-          printf '%s' "$KUBECONFIG_DATA" | base64 -d > ~/.kube/config 2>/dev/null \
-            || printf '%s' "$KUBECONFIG_DATA" > ~/.kube/config
+          printf '%s' "$KUBECONFIG_DATA" | base64 -d > "$config" 2>/dev/null \
+            || printf '%s' "$KUBECONFIG_DATA" > "$config"
         fi
-        chmod 600 ~/.kube/config
+        chmod 600 "$config"
 
         echo "Current context:"
         kubectl config current-context
@@ -221,9 +238,19 @@ runs:
         echo "Kubernetes context configured - namespace: $NAMESPACE"
         echo "::endgroup::"
 
+    - name: Run deployment preflight
+      if: inputs.verification-script != ''
+      shell: bash
+      env:
+        VERIFY_SCRIPT: ${{ inputs.verification-script }}
+        NAMESPACE: ${{ inputs.namespace }}
+        RELEASE_NAME: ${{ inputs.release-name }}
+      run: bash -- "$VERIFY_SCRIPT" preflight "$NAMESPACE" "$RELEASE_NAME"
+
     - name: Validate chart source inputs
       shell: bash
       env:
+        CHART_PATH: ${{ inputs.chart-path }}
         CHART_SOURCE_TYPE: ${{ inputs.chart-source-type }}
         REPOSITORY: ${{ inputs.repository }}
         REGISTRY_USERNAME: ${{ inputs.registry-username }}
@@ -258,8 +285,14 @@ runs:
               exit 1
             fi
             ;;
+          local)
+            if [ -z "$CHART_PATH" ] || [ ! -e "$CHART_PATH" ]; then
+              echo "::error title=[HELM] Missing chart::The local chart path does not exist."
+              exit 1
+            fi
+            ;;
           *)
-            echo "Error: Unsupported chart-source-type '$CHART_SOURCE_TYPE'. Use 'oci' or 'chartmuseum'."
+            echo "Error: Unsupported chart-source-type '$CHART_SOURCE_TYPE'. Use oci, chartmuseum, or local."
             exit 1
             ;;
         esac
@@ -319,6 +352,8 @@ runs:
       id: deploy
       shell: bash
       env:
+        CHART_PATH: ${{ inputs.chart-path }}
+        UPGRADE_EXISTING: ${{ inputs.upgrade-existing }}
         CHART_SOURCE_TYPE: ${{ inputs.chart-source-type }}
         REGISTRY: ${{ inputs.registry }}
         REPOSITORY: ${{ inputs.repository }}
@@ -357,12 +392,21 @@ runs:
         # implementation. Empty / whitespace-only fragments (e.g. trailing
         # commas) are skipped so we never emit a bare `--set ""`.
         append_set_args() {
-          local flag="$1" csv="$2" pair
+          local flag="$1" csv="$2" pair value
           [ -z "$csv" ] && return 0
           local IFS=','
           read -ra _pairs <<< "$csv"
           for pair in "${_pairs[@]}"; do
             [ -z "${pair//[[:space:]]/}" ] && continue
+            if [ "$flag" = "--set-string" ] && [[ "$pair" == *=* ]]; then
+              value="${pair#*=}"
+              if [ -n "$value" ]; then
+                # GitHub masks the full secret input. Mask the individual Helm
+                # values too, as error output can include them separately.
+                printf '::add-mask::%s\n' "${value//%/%25}"
+                printf '::add-mask::%s\n' "$(printf '%s' "$value" | base64 | tr -d '\n')"
+              fi
+            fi
             HELM_ARGS+=("$flag" "$pair")
           done
         }
@@ -378,6 +422,9 @@ runs:
             CHART_URL="oci://$REPOSITORY/$CHART_NAME:$CHART_VERSION"
           fi
           CHART_SOURCE="${CHART_URL}"
+        elif [ "$CHART_SOURCE_TYPE" = "local" ]; then
+          CHART_SOURCE="$(realpath -- "$CHART_PATH")"
+          CHART_URL="$CHART_PATH"
         else
           # Deploy from a classic Helm chart repository (e.g., ChartMuseum). The
           # repo was registered under the s9-chart-src alias in the previous step.
@@ -392,7 +439,13 @@ runs:
         echo "Namespace: $NAMESPACE"
 
         # Build helm command as array to properly handle arguments with spaces and special characters
-        HELM_ARGS=("helm" "upgrade" "--install" "$RELEASE_NAME" "${CHART_SOURCE}" "--namespace" "$NAMESPACE")
+        HELM_ARGS=("helm" "upgrade")
+        if [ "$UPGRADE_EXISTING" = "true" ]; then
+          HELM_ARGS+=(--reuse-values)
+        else
+          HELM_ARGS+=(--install)
+        fi
+        HELM_ARGS+=("$RELEASE_NAME" "$CHART_SOURCE" "--namespace" "$NAMESPACE")
 
         if [ "$CREATE_NAMESPACE" = "true" ]; then
           HELM_ARGS+=("--create-namespace")
@@ -499,6 +552,22 @@ runs:
 
         echo "Deployment verification completed!"
         echo "::endgroup::"
+
+    - name: Run deployment verification
+      if: inputs.verification-script != ''
+      shell: bash
+      env:
+        VERIFY_SCRIPT: ${{ inputs.verification-script }}
+        NAMESPACE: ${{ inputs.namespace }}
+        RELEASE_NAME: ${{ inputs.release-name }}
+      run: bash -- "$VERIFY_SCRIPT" verify "$NAMESPACE" "$RELEASE_NAME"
+
+    - name: Remove temporary kubeconfig
+      if: always() && inputs.upgrade-existing == 'true' && env.HELM_DEPLOY_KUBECONFIG != ''
+      shell: bash
+      run: |
+        unlink "$HELM_DEPLOY_KUBECONFIG"
+        printf 'KUBECONFIG=\nHELM_DEPLOY_KUBECONFIG=\n' >> "$GITHUB_ENV"
 
     - name: Write deployment summary
       if: always()
