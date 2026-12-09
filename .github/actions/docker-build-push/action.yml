@@ -17,6 +17,11 @@
 #   - push/cache inputs are strings (composite-action inputs always are) and are
 #     compared with == 'true' so unexpected values degrade predictably.
 #   - provenance/sbom are disabled for DOCR compatibility (see inline notes).
+#   - BuildKit pushes only the version tag; the branch and 'latest' tags are then
+#     pointed at that same digest (manifest copy, no layer upload), retried with
+#     back-off. A geo-replicated registry (e.g. Azure ACR with replicas) can route
+#     the next tag's push to a replica that does not have the blobs yet, which
+#     failed whole builds with 'blob unknown to registry'.
 #
 # Inputs:
 #   registry       (optional)  Registry URL. Default 'docker.io'.
@@ -260,6 +265,23 @@ runs:
         flavor: |
           latest=false
 
+    - name: Split tags
+      id: tags
+      shell: bash
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+      run: |
+        set -euo pipefail
+        # First tag is the version (see Extract metadata); the rest are the moving tags.
+        mapfile -t all < <(printf '%s\n' "$TAGS" | sed '/^[[:space:]]*$/d')
+        primary="${all[0]}"
+        {
+          echo "primary=${primary}"
+          echo "repo=${primary%:*}"
+          echo "extra=${all[*]:1}"
+        } >> "$GITHUB_OUTPUT"
+        echo "BuildKit pushes ${primary}; then tagged: ${all[*]:1}"
+
     - name: Build and push Docker image
       id: build
       uses: docker/build-push-action@v7
@@ -275,7 +297,8 @@ runs:
         # push and cache are string inputs (composite-action inputs are always strings);
         # comparing with == 'true' ensures unexpected values (e.g. True, 1) degrade predictably.
         push: ${{ inputs.push == 'true' }}
-        tags: ${{ steps.meta.outputs.tags }}
+        # Only the version tag: the moving tags follow in 'Tag the pushed image'.
+        tags: ${{ steps.tags.outputs.primary }}
         labels: ${{ steps.meta.outputs.labels }}
         platforms: ${{ inputs.platforms }}
         # The shared builder keeps its cache on its own disk; exporting to the
@@ -290,6 +313,31 @@ runs:
         sbom: false
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.build-secrets }}
+
+    - name: Tag the pushed image
+      if: inputs.push == 'true' && steps.tags.outputs.extra != ''
+      shell: bash
+      env:
+        REPO: ${{ steps.tags.outputs.repo }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+        EXTRA: ${{ steps.tags.outputs.extra }}
+      run: |
+        set -euo pipefail
+        # Copies the manifest under each tag (--prefer-index=false keeps the same
+        # digest). A replica that has not received the blobs yet answers 'blob
+        # unknown' for a while, so each tag is retried with back-off.
+        for tag in $EXTRA; do
+          for wait in 0 10 20 30 45 60 90; do
+            sleep "$wait"
+            if docker buildx imagetools create --prefer-index=false --tag "$tag" "${REPO}@${DIGEST}"; then
+              echo "Tagged $tag -> $DIGEST"
+              continue 2
+            fi
+            echo "::warning::Tagging $tag failed; retrying (registry replicas may still be syncing)"
+          done
+          echo "::error title=Tagging failed::$tag could not be pointed at ${REPO}@${DIGEST} after retries"
+          exit 1
+        done
 
     - name: Confirm image built and pushed
       shell: bash
