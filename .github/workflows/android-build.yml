@@ -328,8 +328,12 @@ jobs:
           && (needs.critical-vuln-gate.result == 'success' || needs.critical-vuln-gate.result
       == 'skipped')
       }}
+    # Yarn 1 and npm expand ${GITHUB_TOKEN} in a repo .npmrc on every invocation, so the token is
+    # exported job-wide: a repo installs @simplify9 packages from npm.pkg.github.com with this run's
+    # token instead of a token committed in .npmrc.
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       version-name: ${{ steps.compute.outputs.version_name }}
       version-code: ${{ steps.compute.outputs.version_code }}

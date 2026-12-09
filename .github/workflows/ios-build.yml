@@ -373,6 +373,11 @@ jobs:
       build-number: ${{ steps.final_version.outputs.build_number }}
       ipa-file: ${{ steps.rename_ipa.outputs.ipa_file }}
 
+    # Yarn 1 and npm expand ${GITHUB_TOKEN} in a repo .npmrc on every invocation, so the token is
+    # exported job-wide: a repo installs @simplify9 packages from npm.pkg.github.com with this run's
+    # token instead of a token committed in .npmrc.
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Announce
         shell: bash

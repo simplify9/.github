@@ -573,6 +573,10 @@ jobs:
           platforms: ${{ inputs.docker-platforms }}
           build-args: ${{ (secrets.NUGET_PACKAGE_PAT != '') && 
             format('NUGET_PACKAGE_PAT={0}', secrets.NUGET_PACKAGE_PAT) || '' }}
+          # BuildKit secret (never stored in a layer): a Dockerfile installs @simplify9 packages from
+          # npm.pkg.github.com with `RUN --mount=type=secret,id=GITHUB_TOKEN ...` instead of a token
+          # committed in .npmrc.
+          build-secrets: GITHUB_TOKEN=${{ secrets.github-token || secrets.GITHUB_TOKEN }}
           # Org requirement: EVERY pushed image carries the 'latest' tag, on any branch.
           tag-latest: 'true'
 
