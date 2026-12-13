@@ -390,6 +390,26 @@ jobs:
           fi
           { echo "has=true"; echo "first=${files[0]}"; echo "rest=${files[*]:1}"; echo "all=${files[*]}"; } >> "$GITHUB_OUTPUT"
 
+      # The image build repeats install and build inside Docker (node_modules twice for a multi-stage
+      # Dockerfile) after the job's own install and build, and a large Next.js app ran the hosted runner's
+      # ~14 GB out of space ("No space left on device"). Same reclaim as the android job, hosted runners only:
+      # self-hosted runners keep their toolchains.
+      - name: Free disk space for the image build
+        if: ${{ !cancelled() && steps.dockerfiles.outputs.has == 'true' && runner.environment == 'github-hosted' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          df -h / | sed 's/^/    before: /'
+          sudo rm -rf /usr/share/dotnet            || true
+          sudo rm -rf /opt/ghc /usr/local/.ghcup   || true
+          sudo rm -rf /usr/share/swift             || true
+          sudo rm -rf /usr/local/share/powershell  || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL  || true
+          sudo rm -rf /usr/local/share/boost       || true
+          sudo rm -rf /usr/local/lib/android       || true
+          docker image prune --all --force > /dev/null 2>&1 || true
+          df -h / | sed 's/^/    after: /'
+
       - name: Docker build (no push)
         id: docker
         if: ${{ !cancelled() && steps.dockerfiles.outputs.has == 'true' }}
