@@ -938,6 +938,16 @@ jobs:
             echo "::notice title=[VERIFY] consistency::@rnx-kit/align-deps not a devDependency, skipped"
           fi
 
+      - name: Undeclared imports
+        id: imports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        continue-on-error: ${{ contains(format(' {0} ', needs.plan.outputs.known_failing), ' consistency ') }}
+        uses: simplify9/.github/.github/actions/verify-node-deps@main
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          package-manager: yarn
+          names: ''
+
       - name: Lint
         id: lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -1024,8 +1034,8 @@ jobs:
           python3 - <<'PY'
           import json, os
           steps = json.loads(os.environ["STEPS"])
-          # step id -> canonical id (contract and align both report `consistency`)
-          ids = {"install": "install", "contract": "consistency", "align": "consistency",
+          # step id -> canonical id (contract, align and imports all report `consistency`)
+          ids = {"install": "install", "contract": "consistency", "align": "consistency", "imports": "consistency",
                  "lint": "lint", "typecheck": "typecheck", "test": "test", "bundle": "bundle"}
           failed, warned = [], []
           for i, name in ids.items():
