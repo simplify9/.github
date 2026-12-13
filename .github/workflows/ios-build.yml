@@ -296,10 +296,11 @@ on:
         required: false
 
       github-token:
-        description: "Unused by this workflow -- kept only so a caller already
-          passing it doesn't break with an undeclared-secret error. The critical-vuln
-          gate uses dependabot-alerts-token instead (GITHUB_TOKEN cannot access the
-          Dependabot Alerts API regardless of permissions granted)."
+        description: "Token for installing @simplify9 packages from npm.pkg.github.com,
+          exported as GITHUB_TOKEN in the build job (falls back to this run's GITHUB_TOKEN).
+          Pass it when the run's token cannot read those packages: this workflow does not
+          request 'packages: read', because a caller that does not grant it would then fail
+          to start. The critical-vuln gate uses dependabot-alerts-token, not this."
         required: false
       dependabot-alerts-token:
         description: "PAT/App token (NOT GITHUB_TOKEN) with 'Dependabot alerts: read'
@@ -374,10 +375,11 @@ jobs:
       ipa-file: ${{ steps.rename_ipa.outputs.ipa_file }}
 
     # Yarn 1 and npm expand ${GITHUB_TOKEN} in a repo .npmrc on every invocation, so the token is
-    # exported job-wide: a repo installs @simplify9 packages from npm.pkg.github.com with this run's
-    # token instead of a token committed in .npmrc.
+    # exported job-wide: a repo installs @simplify9 packages from npm.pkg.github.com with it instead
+    # of a token committed in .npmrc. This run's own token has no packages scope here (see the
+    # github-token secret), so a repo whose .npmrc needs one passes github-token.
     env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.github-token || secrets.GITHUB_TOKEN }}
     steps:
       - name: Announce
         shell: bash
