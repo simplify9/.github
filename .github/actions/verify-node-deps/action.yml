@@ -4,12 +4,17 @@
 # Fails when two versions of a singleton package (react, react-dom,
 # react-native, next by default) are installed, which crashes apps at runtime
 # ("Invalid hook call"). For npm it also fails on invalid or missing peers.
+# Also fails when source code imports a package that package.json does not
+# list (imports.py): such an import only works because another package
+# installs it, and it hides a half-done package swap (package.json switched
+# to the new package, code still importing the old one).
 # Run after the install step. Yarn Berry PnP repos (no node_modules) report
-# "skipped (PnP)".
+# "skipped (PnP)" for the singleton check.
 #
 # Inputs:
 #   working-directory  (optional)  Directory holding node_modules. Default ".".
 #   names              (optional)  Comma-separated package names to check.
+#                                  Empty skips the singleton check.
 #   package-manager    (required)  npm | yarn | yarn-berry | pnpm
 #
 # Usage:
@@ -19,7 +24,7 @@
 # =============================================================================
 name: 'Verify Node Deps'
 author: 'Simplify9'
-description: 'Fail on duplicate singleton packages (react, next, ...) in node_modules and, for npm, on invalid peer dependencies.'
+description: 'Fail on duplicate singleton packages (react, next, ...) in node_modules, on imports of packages package.json does not list and, for npm, on invalid peer dependencies.'
 
 inputs:
   working-directory:
@@ -27,7 +32,7 @@ inputs:
     required: false
     default: '.'
   names:
-    description: 'Comma-separated package names that must resolve to a single version.'
+    description: 'Comma-separated package names that must resolve to a single version. Empty skips the singleton check.'
     required: false
     default: 'react,react-dom,react-native,next'
   package-manager:
@@ -56,7 +61,10 @@ runs:
             exit 1 ;;
         esac
         rc=0
-        python3 "${ACTION_PATH}/singletons.py" --dir "${WORKDIR}" --names "${NAMES}" || rc=1
+        if [ -n "${NAMES}" ]; then
+          python3 "${ACTION_PATH}/singletons.py" --dir "${WORKDIR}" --names "${NAMES}" || rc=1
+        fi
+        python3 -I "${ACTION_PATH}/imports.py" --dir "${WORKDIR}" || rc=1
         if [ "${PM}" = "npm" ]; then
           if ! (cd "${WORKDIR}" && npm ls --all > /dev/null); then
             echo "::error title=[VERIFY] npm ls::invalid or missing peer dependency (see log)"
