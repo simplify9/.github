@@ -1806,6 +1806,10 @@ Reference a preset as `github>simplify9/.github//renovate/<name>`. Every stack p
   lists and what ticking its box does, for example that a box under Pending Status Checks skips the release-age
   wait and the approval step. Renovate lets a config replace only the text at the top of the issue, not the
   sections, so the guide is one table there. It has no `{{`, because Renovate runs it through Handlebars.
+- Every Dependency Dashboard ends with a collapsed "For coding agents" section (`dependencyDashboardFooter` in
+  `default.json`), so a developer can hand the issue to their coding agent: how to list and fix red bot PRs, how
+  to finish a replacement PR, how to tick one approval box, and what an agent must never do (merge, tick Pending
+  Status Checks, loosen verify or the release-age check). Same Handlebars rule: no `{{`.
 - An update whose leading version number changes (`3.6.4` to `4.5.2`) is handled as a major even when Renovate
   types it minor or patch. Renovate 44 does that for a NuGet package whose current release is deprecated: a bare
   NuGet version is a minimum, so Renovate measures from the oldest non-deprecated release instead (MSTest 3.x,
