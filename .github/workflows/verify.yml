@@ -107,7 +107,8 @@ on:
           Docker build args, one KEY=VALUE per line, for every image verify builds: the same input as the
           deploy workflows' docker-build-args (use the develop deploy's values), for build-time configuration
           such as VITE_* or NEXT_PUBLIC_* URLs a Dockerfile refuses to build without. NOT for secrets: build args
-          are readable from the image history. NUGET_PACKAGE_PAT is added from nuget-restore-token, as the deploys add it.
+          are readable from the image history. NUGET_PACKAGE_PAT is added from nuget-restore-token, as the deploys add it,
+          both as this build arg and as the BuildKit secret of the same name.
         required: false
         type: string
         default: ""
@@ -129,7 +130,9 @@ on:
         description: Token able to read Dependabot alerts (critical-vulnerability gate).
         required: false
       nuget-restore-token:
-        description: Token for restoring private NuGet packages.
+        description: >-
+          Token for restoring private NuGet packages. Every image build gets it as the BuildKit secret
+          NUGET_PACKAGE_PAT and, like the deploys, as the build arg NUGET_PACKAGE_PAT.
         required: false
 
 permissions:
@@ -421,9 +424,11 @@ jobs:
           version: pr-${{ github.run_id }}
           dockerfile: ${{ inputs.working-directory }}/${{ steps.dockerfiles.outputs.first }}
           context: ${{ inputs.working-directory }}
-          build-secrets: ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', github.token) || '' }}
-          # The build args the deploy workflows pass: NUGET_PACKAGE_PAT (when the NuGet token is set) plus the
-          # caller's docker-build-args. Empty lines are dropped.
+          # The secrets and build args the deploy workflows pass: the NuGet token as the secret and the build arg
+          # NUGET_PACKAGE_PAT (when it is set) plus the caller's docker-build-args. Empty lines are dropped.
+          build-secrets: |
+            ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', github.token) || '' }}
+            ${{ secrets.nuget-restore-token != '' && format('NUGET_PACKAGE_PAT={0}', secrets.nuget-restore-token) || '' }}
           build-args: |
             ${{ secrets.nuget-restore-token != '' && format('NUGET_PACKAGE_PAT={0}', secrets.nuget-restore-token) || '' }}
             ${{ inputs.docker-build-args }}
@@ -443,6 +448,7 @@ jobs:
           set -uo pipefail
           secret=()
           if [ "${WITH_TOKEN}" = "true" ]; then secret=(--secret "id=GITHUB_TOKEN,env=GITHUB_TOKEN"); fi
+          if [ -n "${NUGET_PACKAGE_PAT}" ]; then secret+=(--secret "id=NUGET_PACKAGE_PAT,env=NUGET_PACKAGE_PAT"); fi
           # The deploy workflows' build args (see the docker step above): --build-arg NAME takes the value from
           # this environment, so the token never appears on the command line.
           args=()
@@ -451,7 +457,7 @@ jobs:
           failed=()
           for f in ${REST}; do
             echo "::group::docker build ${f}"
-            if ! docker buildx build --file "${f}" "${secret[@]}" ${args[@]+"${args[@]}"} .; then failed+=("${f}"); fi
+            if ! docker buildx build --file "${f}" ${secret[@]+"${secret[@]}"} ${args[@]+"${args[@]}"} .; then failed+=("${f}"); fi
             echo "::endgroup::"
           done
           if [ "${#failed[@]}" -gt 0 ]; then
@@ -652,9 +658,11 @@ jobs:
           version: pr-${{ github.run_id }}
           dockerfile: ${{ inputs.working-directory }}/Dockerfile
           context: ${{ inputs.working-directory }}
-          build-secrets: ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', github.token) || '' }}
-          # The build args the deploy workflows pass: NUGET_PACKAGE_PAT (when the NuGet token is set) plus the
-          # caller's docker-build-args. Empty lines are dropped.
+          # The secrets and build args the deploy workflows pass: the NuGet token as the secret and the build arg
+          # NUGET_PACKAGE_PAT (when it is set) plus the caller's docker-build-args. Empty lines are dropped.
+          build-secrets: |
+            ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', github.token) || '' }}
+            ${{ secrets.nuget-restore-token != '' && format('NUGET_PACKAGE_PAT={0}', secrets.nuget-restore-token) || '' }}
           build-args: |
             ${{ secrets.nuget-restore-token != '' && format('NUGET_PACKAGE_PAT={0}', secrets.nuget-restore-token) || '' }}
             ${{ inputs.docker-build-args }}
@@ -842,11 +850,10 @@ jobs:
           args=()
           if [ -n "$NUGET_PACKAGE_PAT" ]; then args+=(--build-arg NUGET_PACKAGE_PAT); fi
           while IFS= read -r line; do [ -n "${line// }" ] && args+=(--build-arg "$line"); done <<< "$EXTRA_BUILD_ARGS"
-          if [ "$WITH_TOKEN" = "true" ]; then
-            DOCKER_BUILDKIT=1 docker build --secret id=GITHUB_TOKEN,env=GITHUB_TOKEN ${args[@]+"${args[@]}"} -t verify .
-          else
-            docker build ${args[@]+"${args[@]}"} -t verify .
-          fi
+          secret=()
+          if [ "$WITH_TOKEN" = "true" ]; then secret+=(--secret "id=GITHUB_TOKEN,env=GITHUB_TOKEN"); fi
+          if [ -n "$NUGET_PACKAGE_PAT" ]; then secret+=(--secret "id=NUGET_PACKAGE_PAT,env=NUGET_PACKAGE_PAT"); fi
+          DOCKER_BUILDKIT=1 docker build ${secret[@]+"${secret[@]}"} ${args[@]+"${args[@]}"} -t verify .
           docker run -d --name verify-smoke -p 8080:8080 -e ASPNETCORE_URLS=http://+:8080 verify
           # --max-time bounds each attempt (an accepted but unanswered connection
           # otherwise hangs until the job timeout); --retry-all-errors also retries

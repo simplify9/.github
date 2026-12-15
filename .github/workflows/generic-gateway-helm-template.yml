@@ -113,7 +113,8 @@ on:
           Optional Docker build args, one KEY=VALUE per line, passed to the image build in
           addition to NUGET_PACKAGE_PAT. For build-time configuration such as VITE_* or
           NEXT_PUBLIC_* URLs that differ per environment. NOT for secrets: build args are
-          readable from the image history.
+          readable from the image history (NUGET_PACKAGE_PAT too, when the final stage
+          declares it; read it as the BuildKit secret instead, see that secret).
         required: false
         default: ''
         type: string
@@ -446,7 +447,12 @@ on:
           regardless of granted permissions (confirmed by live testing)."
         required: false
       NUGET_PACKAGE_PAT:
-        description: GitHub Packages token for docker builds
+        description: >-
+          GitHub Packages token for docker builds. Given to the build twice: as the BuildKit
+          secret NUGET_PACKAGE_PAT (RUN --mount=type=secret,id=NUGET_PACKAGE_PAT,env=NUGET_AUTH_TOKEN
+          dotnet restore ..., or env=NUGET_PACKAGE_PAT for an .npmrc), which never reaches the
+          image, and, until every Dockerfile has moved to the secret, as the build arg of the
+          same name, which a final stage that declares it records in the image history.
         required: false
       nuget-api-key:
         description: NuGet API key
@@ -722,6 +728,8 @@ jobs:
 
       # NUGET_PACKAGE_PAT (when the secret is set) plus the caller's docker-build-args, one per
       # line. With no docker-build-args this yields exactly what the build received before.
+      # The build arg stays only until every Dockerfile reads the token as the BuildKit secret
+      # (build-secrets below); then delete it here.
       - name: Assemble Docker build args
         id: build-args
         env:
@@ -749,7 +757,10 @@ jobs:
           context: ${{ inputs.docker-context }}
           platforms: ${{ inputs.docker-platforms }}
           build-args: ${{ steps.build-args.outputs.value }}
-          build-secrets: ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', secrets.GITHUB_TOKEN) || '' }}
+          # One secret per line; an empty line (input off, secret unset) is dropped.
+          build-secrets: |
+            ${{ inputs.docker-build-github-token && format('GITHUB_TOKEN={0}', secrets.GITHUB_TOKEN) || '' }}
+            ${{ secrets.NUGET_PACKAGE_PAT != '' && format('NUGET_PACKAGE_PAT={0}', secrets.NUGET_PACKAGE_PAT) || '' }}
           # Org requirement: EVERY pushed image carries the 'latest' tag, on any branch.
           tag-latest: 'true'
 
