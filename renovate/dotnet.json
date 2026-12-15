@@ -7,6 +7,15 @@
     { "description": "A NuGet wildcard version (3.*) already takes every new minor and patch at restore time, so Renovate only proposes a new major for it. Left to itself, Renovate 44 'bumps' a wildcard by rounding the new minor down to a multiple of ten: Testcontainers 3.* became 3.1*, which only matches 3.1 and 3.10-3.19. Same leading number = not a major, whatever Renovate types it (see the cross-major guard in default.json). The major PR is rounded the same way (4.1*): write 4.* when approving",
       "matchManagers": ["nuget"], "matchCurrentValue": "/\\*/",
       "matchJsonata": ["$exists(currentValue) and $exists(newValue) and $number($match(currentValue, /\\d+/, 1).match) = $number($match(newValue, /\\d+/, 1).match)"],
-      "enabled": false }
+      "enabled": false },
+    { "description": "ASP.NET Core, EF Core and the Microsoft.Extensions runtime packages ship as one release and require each other at the same version (EF Core 10.0.16 needs Microsoft.Extensions.* 10.0.16). A security PR moves only the vulnerable package, and the weekly group leaves that package out, so each fails on its own (NU1605 restore error, CS1705 build error). Renovate forces security fixes onto their own branch, so no grouping rule can join them. Instead, after one of these packages moves, the runner's post-upgrade task moves the others still on exactly the old version, in every project file, when NuGet has them at the new one. The task ships with the self-hosted runner (allowedCommands); a runner without it reports an artifact error on the PR",
+      "matchManagers": ["nuget"],
+      "matchPackageNames": ["Microsoft.AspNetCore.*", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.*", "Microsoft.Extensions.*"],
+      "matchCurrentVersion": "/^\\d+\\.\\d+\\.\\d+$/",
+      "matchUpdateTypes": ["patch", "minor"],
+      "postUpgradeTasks": {
+        "commands": ["node /opt/s9/lockstep-nuget.mjs {{{currentVersion}}} {{{newVersion}}}"],
+        "fileFilters": ["**/*.csproj", "**/*.fsproj", "**/*.vbproj", "**/*.props", "**/*.targets"],
+        "executionMode": "update" } }
   ]
 }

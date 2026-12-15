@@ -1816,6 +1816,15 @@ Reference a preset as `github>simplify9/.github//renovate/<name>`. Every stack p
   all deprecated by Microsoft, came out as `4.5.1` to `4.5.2`, a "patch", and landed in the automerge group).
   The rule compares the versions actually written, so it does not depend on Renovate's classification.
 - Security fixes open immediately with no release-age wait. Non-major security fixes automerge; major or 0.x minor security fixes are left for a human to merge.
+- A security fix gets its own PR, always: Renovate forces that, and no grouping rule changes it. For .NET this split
+  a release that has to move together. ASP.NET Core, EF Core and the `Microsoft.Extensions` runtime packages ship as
+  one release and require each other at the same version. A security PR that moves only
+  `Microsoft.AspNetCore.Identity.EntityFrameworkCore` fails restore (NU1605, EF Core left behind). The weekly group,
+  which leaves that package out, fails to build (CS1705). The `dotnet` preset therefore runs a post-upgrade task:
+  after one of these packages moves, the self-hosted runner's `lockstep-nuget.mjs` moves the others still on exactly
+  the old version, in every project file, when NuGet has them at the new one. Other packages (Npgsql, test SDKs)
+  keep their own versions. A runner without the task in its `allowedCommands` reports an artifact error on the PR
+  instead.
 - Lock files are regenerated weekly, in the stack's own window, and automerge once `verify` passes. This is how
   vulnerable *transitive* dependencies get fixed: Renovate's security PRs cover direct dependencies only, and
   enrolled repos have Dependabot security updates turned off. A transitive fix that needs a parent's major,
