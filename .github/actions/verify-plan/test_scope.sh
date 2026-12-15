@@ -350,6 +350,32 @@ test_docker_builds_get_the_deploy_build_args() {
     *"type: string"*) eq "${FUNCNAME[0]}_input" ok ok ;; *) eq "${FUNCNAME[0]}_input" "docker-build-args input" "missing" ;;
   esac
 }
+# Every image build, verify's and the deploys', also gets the NuGet token as the BuildKit secret
+# NUGET_PACKAGE_PAT: a Dockerfile that mounts it instead of declaring the build arg (which a final stage
+# records in the image history) must build in verify and deploy alike.
+test_docker_builds_get_the_nuget_token_as_a_secret() {
+  local site wf
+  for site in "node docker" "dotnet docker"; do
+    # shellcheck disable=SC2086 # two words on purpose: job and step id
+    case "$(step_block ${site})" in
+      *"build-secrets: |"*"format('NUGET_PACKAGE_PAT={0}', secrets.nuget-restore-token)"*) eq "${FUNCNAME[0]}_${site// /_}" ok ok ;;
+      *) eq "${FUNCNAME[0]}_${site// /_}" "build-secrets with the NuGet token" "missing" ;;
+    esac
+  done
+  for site in "node docker-more" "docker-smoke smoke"; do
+    # shellcheck disable=SC2086
+    case "$(step_block ${site})" in
+      *'--secret "id=NUGET_PACKAGE_PAT,env=NUGET_PACKAGE_PAT"'*) eq "${FUNCNAME[0]}_${site// /_}" ok ok ;;
+      *) eq "${FUNCNAME[0]}_${site// /_}" "--secret with the NuGet token" "missing" ;;
+    esac
+  done
+  for wf in generic-gateway-helm-template generic-chart-helm; do
+    case "$(awk '/^ +build-secrets: \|$/ {f = 1; next} f && !/^            / {exit} f' "${here}/../../workflows/${wf}.yml")" in
+      *"format('NUGET_PACKAGE_PAT={0}', secrets.NUGET_PACKAGE_PAT)"*) eq "${FUNCNAME[0]}_${wf}" ok ok ;;
+      *) eq "${FUNCNAME[0]}_${wf}" "build-secrets with NUGET_PACKAGE_PAT" "missing" ;;
+    esac
+  done
+}
 test_android_gradle_cache_matches_deploy_build() {
   # actions/cache versions an entry by its path list: verify restores the deploy build's Gradle cache only
   # when both list the same Gradle User Home parts (it never did: verify lacked `wrapper`).

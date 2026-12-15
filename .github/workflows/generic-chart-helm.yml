@@ -232,8 +232,12 @@ on:
         required: false
       # NuGet secrets
       NUGET_PACKAGE_PAT:
-        description: 'Personal access token for GitHub Packages restores inside Docker
-          builds'
+        description: >-
+          Personal access token for GitHub Packages restores inside Docker builds. Given to the
+          build twice: as the BuildKit secret NUGET_PACKAGE_PAT (RUN --mount=type=secret,id=NUGET_PACKAGE_PAT,env=NUGET_AUTH_TOKEN
+          dotnet restore ..., or env=NUGET_PACKAGE_PAT for an .npmrc), which never reaches the
+          image, and, until every Dockerfile has moved to the secret, as the build arg of the
+          same name, which a final stage that declares it records in the image history.
         required: false
       nuget-api-key:
         description: 'NuGet API key'
@@ -571,12 +575,17 @@ jobs:
           dockerfile: ${{ inputs.dockerfile-path }}
           context: ${{ inputs.docker-context }}
           platforms: ${{ inputs.docker-platforms }}
+          # The build arg stays only until every Dockerfile reads the token as the BuildKit secret
+          # below; then delete it.
           build-args: ${{ (secrets.NUGET_PACKAGE_PAT != '') && 
             format('NUGET_PACKAGE_PAT={0}', secrets.NUGET_PACKAGE_PAT) || '' }}
-          # BuildKit secret (never stored in a layer): a Dockerfile installs @simplify9 packages from
-          # npm.pkg.github.com with `RUN --mount=type=secret,id=GITHUB_TOKEN ...` instead of a token
-          # committed in .npmrc.
-          build-secrets: GITHUB_TOKEN=${{ secrets.github-token || secrets.GITHUB_TOKEN }}
+          # BuildKit secrets (never stored in a layer or the history), one per line; an empty line is
+          # dropped. A Dockerfile installs @simplify9 packages from npm.pkg.github.com with
+          # `RUN --mount=type=secret,id=GITHUB_TOKEN ...` instead of a token committed in .npmrc, and
+          # restores private NuGet packages with `RUN --mount=type=secret,id=NUGET_PACKAGE_PAT,env=NUGET_AUTH_TOKEN ...`.
+          build-secrets: |
+            GITHUB_TOKEN=${{ secrets.github-token || secrets.GITHUB_TOKEN }}
+            ${{ (secrets.NUGET_PACKAGE_PAT != '') && format('NUGET_PACKAGE_PAT={0}', secrets.NUGET_PACKAGE_PAT) || '' }}
           # Org requirement: EVERY pushed image carries the 'latest' tag, on any branch.
           tag-latest: 'true'
 
