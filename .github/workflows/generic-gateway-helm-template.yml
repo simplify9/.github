@@ -138,6 +138,15 @@ on:
         required: false
         default: linux/amd64
         type: string
+      docker-cache:
+        description: >-
+          Import and export image layers through the GitHub Actions cache (type=gha, mode=max).
+          Set false when the export costs more than the hits save, e.g. a large SDK stage that
+          changes on every commit, or a repository already over the 10 GB cache limit. No effect
+          on runners that use the shared BuildKit builder, which keeps its own cache.
+        required: false
+        default: true
+        type: boolean
       container-registry:
         description: Container registry name
         required: false
@@ -756,6 +765,8 @@ jobs:
           dockerfile: ${{ inputs.dockerfile-path }}
           context: ${{ inputs.docker-context }}
           platforms: ${{ inputs.docker-platforms }}
+          # A boolean renders as 'true'/'false', what the action's string input compares against.
+          cache: ${{ inputs.docker-cache }}
           build-args: ${{ steps.build-args.outputs.value }}
           # One secret per line; an empty line (input off, secret unset) is dropped.
           build-secrets: |
