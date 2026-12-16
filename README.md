@@ -432,6 +432,7 @@ Gateway-first CI/CD: semver -> Docker build/push -> Gateway listener + TLS certi
 | `chart-repo` | | `https://charts.sf9.io` | Helm repo URL |
 | `init-job-image` | | `''` | Optional pre-deploy migration Job |
 | `helm-set-values` | | — | Extra non-secret `--set` values |
+| `docker-cache` | | `true` | Boolean. GitHub Actions layer cache for the image build; set `false` when the cache export costs more than the hits save (no effect on the shared BuildKit builder) |
 | `major-version` / `minor-version` | | `1` / `0` | Semver components |
 
 **Secrets:** `registry-username`, `registry-password`, `kubeconfig`, `github-token` (tags the origin after deploy), `dependabot-alerts-token` (PAT/App token with "Dependabot alerts: read", for the build-time critical-vuln gate — `GITHUB_TOKEN` cannot access this API), `helm-set-secret-values`, `nuget-api-key`, `nuget-source`, `NUGET_PACKAGE_PAT` (the image build gets it as the BuildKit secret `NUGET_PACKAGE_PAT`, which never reaches the image: `RUN --mount=type=secret,id=NUGET_PACKAGE_PAT,env=NUGET_AUTH_TOKEN dotnet restore ...`, or `env=NUGET_PACKAGE_PAT` where an `.npmrc` reads it. Until every Dockerfile reads the secret it also gets the build arg of the same name, which a final stage that declares it records in the image history).
