@@ -874,7 +874,7 @@ One reusable workflow that runs the per-stack verification ladder for a PR and r
 | `docker-build-github-token` | | `false` | Boolean, opt-in. Mounts the job's `GITHUB_TOKEN` into the docker build as the BuildKit secret `GITHUB_TOKEN` (`RUN --mount=type=secret,id=GITHUB_TOKEN`) for GitHub Packages installs; never in the image. Applies to the docker rung and `docker-smoke` |
 | `postgres-version` | | (empty) | PostgreSQL major for the strapi job. Empty: the version in `ci/fixture.sql.gz`'s header, else 17. A newer version restores dumps from older servers, never the reverse. |
 
-**Secrets** (all optional): `dependabot-alerts-token` (informational `vuln-report`), `nuget-restore-token` (private NuGet feed).
+**Secrets** (all optional): `dependabot-alerts-token` (the blocking `vuln-report`: without it every PR into the default branch fails), `nuget-restore-token` (private NuGet feed).
 
 **Ladder per stack** (ids are what `known-failing` accepts and what `verify-report` lists):
 
@@ -1040,7 +1040,7 @@ Either way:
 - The source is passed to `pg_dump` through `PG*` environment variables, so the password is in no process's arguments.
 - **The CI admin's password is public. Never restore a fixture into a real environment.**
 
-**Informational vuln report.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns` and surfaces open critical Dependabot alerts in its summary. Its check step is `continue-on-error` and the job is not part of `result`'s needs, so it can never fail `verify / result`, and the job shows green even when alerts are open (they appear as annotations and in its summary). A job-level `continue-on-error` still showed a red X, which developers read as a merge block. An npm alert that the PR's own lockfile already fixes is not counted (see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock)); until 2026-12 that check only ran under `pull_request_target`, so a PR fixing the alert stayed red here until it merged.
+**Critical vulnerability check.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns`. It is in `result`'s needs, so an open critical Dependabot alert that the PR does not fix fails `verify / result` and blocks the merge; `known-failing` cannot tolerate it, and any error (token, API) fails closed. A PR that carries the fix passes: for npm alerts the action reads the PR's own lockfile (see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock)). Other ecosystems clear only once the fix is on the default branch, so such a fix needs an admin merge or a dismissed alert. PRs into develop and other branches skip it; deploy pipelines keep their own build-time gate on default-branch runs. Until 2026-12 this job was informational (not in `result`'s needs).
 
 **Outputs / artifacts:** `result` uploads `verify-report.json` (artifact `verify-report`, 5 days) with `scope`, `failed`, `warned`, `missing` and `lost_jobs`.
 

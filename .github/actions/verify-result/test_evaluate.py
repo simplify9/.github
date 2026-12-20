@@ -17,6 +17,19 @@ class Verdict(unittest.TestCase):
         status, line, report = e.evaluate(needs(flutter="success", flutter_e2e="success"), True, "main", "")
         self.assertEqual((status, line), ("success", "Verification passed."))
 
+    def test_open_critical_alert_blocks(self):
+        status, line, _ = e.evaluate(needs(node="success", vuln_report="failure"), True, "main", "vuln-report", "web")
+        self.assertEqual(status, "failure")
+        self.assertIn("vuln-report failure (a critical Dependabot alert is open", line)
+
+    def test_vuln_report_skipped_off_the_default_branch(self):
+        status, _, _ = e.evaluate(needs(node="success", vuln_report="skipped"), True, "develop", "", "web")
+        self.assertEqual(status, "success")
+
+    def test_vuln_report_is_not_a_ladder_job(self):
+        status, line, _ = e.evaluate(needs(vuln_report="success"), True, "main", "", "infra")
+        self.assertEqual((status, line), ("failure", "Verification failed: no ladder job ran"))
+
     def test_crashed_tolerated_job_is_warned(self):
         # The runner died mid-step (no collect output) while e2e is still tolerated for this repo.
         status, line, report = e.evaluate(needs(flutter_e2e="failure"), True, "main", "e2e network")
