@@ -1471,6 +1471,14 @@ one actually returned content by *its* format, not the alert's originally-record
 auditable. Same directory scope as the original manifest either way, so this can't cross into
 an unrelated sub-package's lockfile in a monorepo.
 
+**Alerts filed against `package.json`:** Dependabot sometimes files the same advisory against
+`package.json` as well as the lockfile. A manifest holds ranges, not installed versions, so for
+such an alert only the `package-lock.json`/`yarn.lock` beside it is checked (the manifest itself
+is never read). If both lockfiles sit beside it, the action can't tell which one installs, so
+neither clears the alert. Before 2026-12 the manifest itself was read and rejected as an
+unsupported lockfile, so a PR that fixed the lockfile still counted the `package.json` copy.
+`test_pr_branch.sh` next to the action covers these cases with a fake `curl`.
+
 **Only a confirmed 404 triggers the fallback — not merely "empty content."** The Contents API
 also returns HTTP 200 with `encoding: "none"` and an empty `.content` for a file that still
 *exists* but exceeds its ~1MB inline-read cap (real lockfiles routinely do — confirmed live
