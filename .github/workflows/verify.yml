@@ -29,8 +29,8 @@
 #             run the image and probe an HTTP path
 #   react-native, android, maestro, flutter, flutter-e2e, strapi
 #             per-stack ladders (see each job)
-#   vuln-report  informational, default-branch PRs only: critical Dependabot alerts
-#             as a warning. NOT in `result.needs`, so it can never fail the check.
+#   vuln-report  default-branch PRs only: fails on an open critical Dependabot alert
+#             that the PR does not fix. In `result.needs`, so it blocks the merge.
 #   result    always runs; fails on any failed/cancelled needed job, or when the
 #             scope is full and `plan` did not succeed. Skipped jobs are fine.
 #             Uploads verify-report.json as artifact `verify-report`.
@@ -1970,17 +1970,17 @@ jobs:
     needs: plan
     # No !cancelled(): the implicit success() keeps this skipped when plan is skipped.
     if: github.base_ref == github.event.repository.default_branch
-    # Informational only: not in result.needs, so it never fails `verify / result`.
-    # continue-on-error sits on the step, not the job: a job-level one still shows a red X
-    # on the PR, which reads as a merge block. The job stays green; alerts show as annotations.
+    # Blocking: in result.needs, so an open critical alert that this PR does not fix fails
+    # `verify / result` and blocks the merge into the default branch. A PR that carries the fix
+    # passes (check-critical-vulns reads the PR's own lockfile for npm alerts). Fails closed:
+    # no continue-on-error anywhere here.
     runs-on: ${{ vars.S9_RUNNER || vars.S9_HOSTED_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - name: Critical vulnerability report
+      - name: Critical vulnerability check
         id: vulns
-        continue-on-error: true
         uses: simplify9/.github/.github/actions/check-critical-vulns@main
         with:
           dependabot-alerts-token: ${{ secrets.dependabot-alerts-token }}
@@ -1991,15 +1991,15 @@ jobs:
         if: always()
         uses: simplify9/.github/.github/actions/write-job-summary@main
         with:
-          title: Vulnerability report (informational)
-          status: ${{ steps.vulns.outcome }}
-          details: Critical Dependabot alerts on this repository. Informational only; this job never fails verify / result and never blocks merging. An npm alert that this PR's lockfile already fixes is not counted; any other alert clears once its fix is merged into the default branch.
+          title: Critical vulnerability check
+          status: ${{ job.status }}
+          details: Open critical Dependabot alerts on this repository block the merge into the default branch. An npm alert that this PR's lockfile already fixes is not counted, so the PR carrying the fix passes. Any other alert clears once its fix is merged or the alert is dismissed.
 
   result:
     name: result
     # `if: always()` is essential: a job whose needs were skipped is skipped, and
     # a skipped required check never reports. Verdict is computed from needs results.
-    needs: [tests-probe, plan, contract, node, dotnet, integration, docker-smoke, react-native, android, maestro, ios, flutter, flutter-e2e, strapi]
+    needs: [tests-probe, plan, contract, node, dotnet, integration, docker-smoke, react-native, android, maestro, ios, flutter, flutter-e2e, strapi, vuln-report]
     if: always()
     runs-on: ${{ vars.S9_RUNNER || vars.S9_HOSTED_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5

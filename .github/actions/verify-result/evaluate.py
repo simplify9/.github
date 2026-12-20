@@ -19,7 +19,10 @@ TOLERATED_JOBS = {"flutter-e2e": "e2e", "maestro": "maestro", "ios": "ios"}
 # way. An unknown stack needs at least one ladder job that ran.
 STACK_LADDERS = {"web": ["node"], "strapi": ["node", "strapi"], "dotnet-service": ["dotnet"],
                  "dotnet-library": ["dotnet"], "react-native": ["react-native"], "flutter": ["flutter"]}
-META_JOBS = ("tests-probe", "plan", "contract")
+# Jobs that are not a stack's ladder: they never count as "a ladder job ran".
+META_JOBS = ("tests-probe", "plan", "contract", "vuln-report")
+# Said after a failed job, so the reader knows what to fix.
+HINTS = {"vuln-report": " (a critical Dependabot alert is open and this PR does not fix it: see the vuln-report job)"}
 RAN = ("success", "failure", "cancelled")
 
 
@@ -31,7 +34,8 @@ def evaluate(needs, full, base, known_failing, stack=""):
     known = set(known_failing.split())
     bad = sorted(j for j, n in needs.items() if n.get("result") in ("failure", "cancelled"))
     lost = [j for j in bad if TOLERATED_JOBS.get(j) in known and not out(j, "failed").split()]
-    problems = ["%s %s" % (j, needs[j]["result"]) for j in bad if j not in lost]
+    problems = ["%s %s%s" % (j, needs[j]["result"], HINTS.get(j, "") if needs[j]["result"] == "failure" else "")
+                for j in bad if j not in lost]
     if full and needs.get("plan", {}).get("result") != "success" and "plan" not in bad:
         problems.append("plan %s (expected success)" % needs.get("plan", {}).get("result"))
     if full:
