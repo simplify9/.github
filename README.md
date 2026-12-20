@@ -1040,7 +1040,7 @@ Either way:
 - The source is passed to `pg_dump` through `PG*` environment variables, so the password is in no process's arguments.
 - **The CI admin's password is public. Never restore a fixture into a real environment.**
 
-**Informational vuln report.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns` and surfaces open critical Dependabot alerts in its summary. It is `continue-on-error` and is not part of `result`'s needs, so it can never fail `verify / result`.
+**Informational vuln report.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns` and surfaces open critical Dependabot alerts in its summary. It is `continue-on-error` and is not part of `result`'s needs, so it can never fail `verify / result`. An npm alert that the PR's own lockfile already fixes is not counted (see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock)); until 2026-12 that check only ran under `pull_request_target`, so a PR fixing the alert stayed red here until it merged.
 
 **Outputs / artifacts:** `result` uploads `verify-report.json` (artifact `verify-report`, 5 days) with `scope`, `failed`, `warned`, `missing` and `lost_jobs`.
 
@@ -1172,7 +1172,7 @@ All 31 actions are **composite** (`runs.using: composite`). Only `gateway-onboar
 | Action | Purpose |
 |---|---|
 | `write-job-summary` | Append a standardized, status-aware section to `$GITHUB_STEP_SUMMARY` (`title`, `status`, `icon`, `details`) |
-| `check-critical-vulns` | Fail if the repository has any open critical-severity Dependabot alert (`dependabot-alerts-token` — a PAT/App token with "Dependabot alerts: read"; `GITHUB_TOKEN` cannot access this API regardless of granted permissions — `repository`; optional `github-token`; `sla-mode` (default `warn`; the org-wide switch to `enforce` is that default, see [SLA deadlines](#sla-deadlines)), `high-max-age-days`, `medium-max-age-days`; outputs `critical-count`, `report-name`, `report-path`, `sla-overdue-count`). Also runs an independent SLA step for open high/medium alerts, see [SLA deadlines](#sla-deadlines). Uses `Link`-header cursor pagination (this endpoint rejects `page=N`). When it fails on real alerts, uploads every still-blocking alert as an unzipped `critical-vulns-<repo>-<run_id>.csv` run artifact (`alerts_to_csv.jq` sibling filter) — see [Blocking-alerts CSV report](#blocking-alerts-csv-report--a-fix-list-to-hand-to-an-agent). When run under `pull_request_target` with a `github-token` forwarded, also verifies open npm alerts against the PR's own HEAD branch lockfile (`parse_yarn_lock.py` sibling script for `yarn.lock`; `package-lock.json` handled inline via `jq`) — see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock). Used by `critical-vuln-gate.yml` and embedded as a build-time gate in 10 of the other reusable workflows (all but `gateway-chart-cicd.yml`) |
+| `check-critical-vulns` | Fail if the repository has any open critical-severity Dependabot alert (`dependabot-alerts-token` — a PAT/App token with "Dependabot alerts: read"; `GITHUB_TOKEN` cannot access this API regardless of granted permissions — `repository`; optional `github-token`; `sla-mode` (default `warn`; the org-wide switch to `enforce` is that default, see [SLA deadlines](#sla-deadlines)), `high-max-age-days`, `medium-max-age-days`; outputs `critical-count`, `report-name`, `report-path`, `sla-overdue-count`). Also runs an independent SLA step for open high/medium alerts, see [SLA deadlines](#sla-deadlines). Uses `Link`-header cursor pagination (this endpoint rejects `page=N`). When it fails on real alerts, uploads every still-blocking alert as an unzipped `critical-vulns-<repo>-<run_id>.csv` run artifact (`alerts_to_csv.jq` sibling filter) — see [Blocking-alerts CSV report](#blocking-alerts-csv-report--a-fix-list-to-hand-to-an-agent). When run on a pull request (`pull_request` or `pull_request_target`) with a `github-token` forwarded, also verifies open npm alerts against the PR's own HEAD branch lockfile (`parse_yarn_lock.py` sibling script for `yarn.lock`; `package-lock.json` handled inline via `jq`) — see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock). Used by `critical-vuln-gate.yml` and embedded as a build-time gate in 10 of the other reusable workflows (all but `gateway-chart-cicd.yml`) |
 
 ---
 
@@ -1449,9 +1449,9 @@ re-scans a PR's own branch. That's a real deadlock on `main`: a PR that itself c
 fix for the only open critical alert could never merge, because the alert was still "open"
 by definition until that exact merge happened.
 
-`check-critical-vulns` breaks this for **npm** specifically. When it runs under
-`pull_request_target` (i.e. from `critical-vuln-gate.yml`, not the build-time embedded uses,
-which run on `push` and have no PR to compare against), it re-checks every open
+`check-critical-vulns` breaks this for **npm** specifically. When it runs on a pull request
+(`pull_request` from verify's `vuln-report`, `pull_request_target` from `critical-vuln-gate.yml`;
+not the build-time embedded uses, which run on `push` and have no PR to compare against), it re-checks every open
 npm-ecosystem alert against the PR's own HEAD branch: it reads the flagged package's
 **lockfile** (`package-lock.json` or `yarn.lock` — not the manifest, which shows a requested
 range, not the resolved version) at the PR head ref, and if **every** resolved occurrence of

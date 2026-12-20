@@ -1991,7 +1991,7 @@ jobs:
         with:
           title: Vulnerability report (informational)
           status: ${{ job.status }}
-          details: Critical Dependabot alerts on this repository. Informational only; this job never fails verify / result.
+          details: Critical Dependabot alerts on this repository. Informational only; this job never fails verify / result and never blocks merging. An npm alert that this PR's lockfile already fixes is not counted; any other alert clears once its fix is merged into the default branch.
 
   result:
     name: result
