@@ -25,9 +25,10 @@
 # PR's own branch. That created a real deadlock: a PR that itself contains the
 # fix for the only open critical alert could never merge, because the alert
 # was still "open" by definition until that exact merge happened. When this
-# step runs under `pull_request_target` (i.e. from critical-vuln-gate.yml, not
-# the build-time embedded uses, which run on `push` and have no PR to compare
-# against), it re-checks each open npm-ecosystem alert against the PR's own
+# step runs on a pull request (`pull_request` from verify.yml's vuln-report,
+# `pull_request_target` from critical-vuln-gate.yml; not the build-time
+# embedded uses, which run on `push` and have no PR to compare against), it
+# re-checks each open npm-ecosystem alert against the PR's own
 # HEAD branch content: it reads the flagged package's *lockfile* (not the
 # manifest -- manifests show a requested range, not the resolved version) at
 # the PR head ref, and if every resolved occurrence of that package is outside
@@ -321,8 +322,8 @@ runs:
 
         if [[ "$total_critical" -gt 0 ]]; then
           echo "::group::Verify PR branch already resolves flagged npm alerts"
-          if [[ "$EVENT_NAME" != "pull_request_target" || -z "$PR_HEAD_SHA" ]]; then
-            echo "Not a pull_request_target run with a PR head available -- skipping (this only applies to PR-time gates; build-time/push runs always evaluate the repo as merged, which is already correct)."
+          if [[ ( "$EVENT_NAME" != "pull_request" && "$EVENT_NAME" != "pull_request_target" ) || -z "$PR_HEAD_SHA" ]]; then
+            echo "Not a pull request run with a PR head available -- skipping (this only applies to PR-time gates; build-time/push runs always evaluate the repo as merged, which is already correct)."
           elif [[ -z "$GITHUB_READ_TOKEN" ]]; then
             echo "::warning title=[VULN-GATE] No github-token forwarded::Cannot verify whether this PR's branch already resolves flagged alerts -- skipping, all ${total_critical} alert(s) stay blocking."
           elif [[ "$(npx --yes semver 1.2.3 -r '>=1.0.0' 2>/dev/null)" != "1.2.3" ]]; then
@@ -578,7 +579,7 @@ runs:
 
         if [[ "$total_critical" -gt 0 ]]; then
           echo "VULN_GATE_CP1_STATUS=CRITICAL ALERT FOUND" >> "$GITHUB_ENV"
-          echo "::error title=[VULN-GATE] Blocked by critical Dependabot alert(s)::${REPOSITORY} has ${total_critical} open CRITICAL-severity Dependabot alert(s) - this check/pipeline is blocked until they are resolved or dismissed."
+          echo "::error title=[VULN-GATE] Critical Dependabot alert(s) open::${REPOSITORY} has ${total_critical} open CRITICAL-severity Dependabot alert(s) - this check fails until they are fixed on the default branch (Dependabot scans only that branch) or dismissed."
           if [[ -n "$report_name" ]]; then
             echo "::notice title=[VULN-GATE] Fix list: ${report_name}::Every blocking alert -- vulnerable range, first patched version, suggested fix and full advisory -- is in ${report_name} under this run's Artifacts (Summary page, kept 5 days). Download it and hand it to your coding agent."
           fi
@@ -724,7 +725,7 @@ runs:
         if [[ -n "$REPORT_NAME" ]]; then
           report_hint=", or download ${REPORT_NAME} from this run's Artifacts for the full fix list"
         fi
-        echo "::error title=[VULN-GATE] Critical vulnerability gate failed::${REPOSITORY} is blocked - either the Dependabot Alerts API call failed, or an open CRITICAL-severity alert exists. Checkpoint - 1) Query alerts: ${VULN_GATE_CP1_STATUS:-NOT REACHED}. See the step above for affected package(s)/advisory ID(s)${report_hint}."
+        echo "::error title=[VULN-GATE] Critical vulnerability gate failed::${REPOSITORY} - either the Dependabot Alerts API call failed, or an open CRITICAL-severity alert exists. Checkpoint - 1) Query alerts: ${VULN_GATE_CP1_STATUS:-NOT REACHED}. See the step above for affected package(s)/advisory ID(s)${report_hint}."
 
     - name: Write action summary
       if: always()
