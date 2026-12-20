@@ -1040,7 +1040,7 @@ Either way:
 - The source is passed to `pg_dump` through `PG*` environment variables, so the password is in no process's arguments.
 - **The CI admin's password is public. Never restore a fixture into a real environment.**
 
-**Informational vuln report.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns` and surfaces open critical Dependabot alerts in its summary. It is `continue-on-error` and is not part of `result`'s needs, so it can never fail `verify / result`. An npm alert that the PR's own lockfile already fixes is not counted (see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock)); until 2026-12 that check only ran under `pull_request_target`, so a PR fixing the alert stayed red here until it merged.
+**Informational vuln report.** On PRs into the default branch a `vuln-report` job runs `check-critical-vulns` and surfaces open critical Dependabot alerts in its summary. Its check step is `continue-on-error` and the job is not part of `result`'s needs, so it can never fail `verify / result`, and the job shows green even when alerts are open (they appear as annotations and in its summary). A job-level `continue-on-error` still showed a red X, which developers read as a merge block. An npm alert that the PR's own lockfile already fixes is not counted (see [PR-branch verification](#pr-branch-verification-npm-only--breaking-the-fix-your-own-block-deadlock)); until 2026-12 that check only ran under `pull_request_target`, so a PR fixing the alert stayed red here until it merged.
 
 **Outputs / artifacts:** `result` uploads `verify-report.json` (artifact `verify-report`, 5 days) with `scope`, `failed`, `warned`, `missing` and `lost_jobs`.
 
