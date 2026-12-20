@@ -374,7 +374,15 @@ runs:
                 # Try the alert's own manifest first, then sibling
                 # package-lock.json/yarn.lock in the same directory -- covers
                 # a mid-fix package-manager migration in either direction.
+                # Dependabot also files alerts against package.json itself,
+                # which holds ranges, not installed versions: for those, only
+                # the lockfile beside it counts.
                 candidates=("$manifest_path")
+                pkg_json_alert=false
+                if [[ "${manifest_path##*/}" == "package.json" ]]; then
+                  pkg_json_alert=true
+                  candidates=()
+                fi
                 for sibling in "package-lock.json" "yarn.lock"; do
                   candidate_path="${manifest_dir:+$manifest_dir/}${sibling}"
                   if [[ "$candidate_path" != "$manifest_path" ]]; then
@@ -438,12 +446,27 @@ runs:
                   if [[ -n "$candidate_content" ]]; then
                     fetched_path="$candidate_path"
                     lf_content="$candidate_content"
-                    if [[ "$candidate_path" != "$manifest_path" ]]; then
+                    if [[ "$pkg_json_alert" == true ]]; then
+                      echo "${manifest_path} lists version ranges, not installed versions -- checking ${candidate_path} beside it."
+                    elif [[ "$candidate_path" != "$manifest_path" ]]; then
                       echo "::notice title=[VULN-GATE] Lockfile migrated::${manifest_path} no longer exists (confirmed 404) at PR head ${PR_HEAD_SHA} -- found ${candidate_path} in its place, using that instead."
                     fi
                     break
                   fi
                 done
+                # Both lockfiles beside a package.json: we can't tell which one
+                # installs, so neither may clear the alert. package-lock.json is
+                # tried first, so yarn.lock must be confirmed absent (404).
+                if [[ "$pkg_json_alert" == true && "$fetched_path" == *package-lock.json ]]; then
+                  other_path="${manifest_dir:+$manifest_dir/}yarn.lock"
+                  enc_path="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe='/@'))" "$other_path" 2>/dev/null)" || enc_path="$other_path"
+                  other_code="$(curl -sS --max-time 30 --retry 2 --retry-connrefused -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_READ_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "https://api.github.com/repos/${REPOSITORY}/contents/${enc_path}?ref=${PR_HEAD_SHA}" 2>/dev/null)" || other_code=""
+                  if [[ "$other_code" != "404" ]]; then
+                    echo "${manifest_path}: package-lock.json and yarn.lock both sit beside it at the PR head (or yarn.lock could not be checked) -- can't tell which one installs, so neither clears the alert."
+                    fetched_path=""
+                    lf_content=""
+                  fi
+                fi
                 LOCKFILE_CACHE["$manifest_path"]="$lf_content"
                 LOCKFILE_PATH_CACHE["$manifest_path"]="$fetched_path"
               fi
