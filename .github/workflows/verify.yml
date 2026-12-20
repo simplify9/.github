@@ -1971,7 +1971,8 @@ jobs:
     # No !cancelled(): the implicit success() keeps this skipped when plan is skipped.
     if: github.base_ref == github.event.repository.default_branch
     # Informational only: not in result.needs, so it never fails `verify / result`.
-    continue-on-error: true
+    # continue-on-error sits on the step, not the job: a job-level one still shows a red X
+    # on the PR, which reads as a merge block. The job stays green; alerts show as annotations.
     runs-on: ${{ vars.S9_RUNNER || vars.S9_HOSTED_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
@@ -1979,6 +1980,7 @@ jobs:
     steps:
       - name: Critical vulnerability report
         id: vulns
+        continue-on-error: true
         uses: simplify9/.github/.github/actions/check-critical-vulns@main
         with:
           dependabot-alerts-token: ${{ secrets.dependabot-alerts-token }}
@@ -1990,7 +1992,7 @@ jobs:
         uses: simplify9/.github/.github/actions/write-job-summary@main
         with:
           title: Vulnerability report (informational)
-          status: ${{ job.status }}
+          status: ${{ steps.vulns.outcome }}
           details: Critical Dependabot alerts on this repository. Informational only; this job never fails verify / result and never blocks merging. An npm alert that this PR's lockfile already fixes is not counted; any other alert clears once its fix is merged into the default branch.
 
   result:
