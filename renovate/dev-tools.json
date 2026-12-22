@@ -13,6 +13,11 @@
         "typescript"
       ],
       "dependencyDashboardApproval": false, "automerge": true,
-      "additionalBranchPrefix": "strict-", "prConcurrentLimit": 2 }
+      "additionalBranchPrefix": "strict-", "prConcurrentLimit": 2 },
+    { "description": "PAUSED until the verify contract work is done (deadline 2027-01-10): majors of TypeScript, ESLint itself and Jest need code or config changes in almost every repo, so their PRs stayed red and used CI minutes. Delete this rule to resume them",
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["major"],
+      "matchPackageNames": ["typescript", "eslint", "@eslint/**", "jest", "@jest/**", "jest-*", "babel-jest", "ts-jest", "@types/jest"],
+      "enabled": false }
   ]
 }

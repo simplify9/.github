@@ -1809,6 +1809,8 @@ Reference a preset as `github>simplify9/.github//renovate/<name>`. Every stack p
   nothing in `known-failing` is tolerated and the contract is enforced. In a repo with tolerated failures these PRs
   stay red until the team fixes them. Each is created only while the repo has fewer than 2 open bot PRs, so they
   never take the slots routine updates need (Renovate compares a branch's own limit with the repo's open-PR count).
+  Paused until the contract deadline (2027-01-10): majors of TypeScript, ESLint itself and Jest are disabled by the last
+  rule in `dev-tools.json`; delete that rule to resume them.
   Other `@types/*` packages are left out: they move with their library's group. Libraries, frameworks, runtimes and
   build toolchains (Babel included: it transforms the shipped code) keep the approval step.
 - Every Dependency Dashboard starts with a guide (`dependencyDashboardHeader` in `default.json`): what each section
